@@ -33,7 +33,7 @@ I = re.IGNORECASE
 FENCED_RE = re.compile(r"```.*?```|~~~.*?~~~", re.S)
 INLINE_RE = re.compile(r"(?<!`)(`+)(?!`)([^\n]+?)(?<!`)\1(?!`)")  # `x` or ``x``
 PROMPT_LINE_RE = re.compile(r"(?m)^\s*\$ \S.*$")
-CITED_RE = re.compile(r"[\w./\\-]+\.[A-Za-z]{1,5}:\d+")
+CITED_RE = re.compile(r"(?<![\w./\\-])[\w./\\-]+\.[A-Za-z]{1,5}:\d+")
 
 
 def evidence_count(raw: str) -> int:
@@ -41,8 +41,9 @@ def evidence_count(raw: str) -> int:
     The same piece twice counts once, and a file:line inside a command belongs to that command."""
     shown = set(FENCED_RE.findall(raw))
     rest = FENCED_RE.sub(" ", raw)
-    # An inline span with a space in it reads as a command (`pytest -q`); a bare name (`foo.py`) does not.
-    commands = [m[0] for m in INLINE_RE.finditer(rest) if re.search(r"\S \S", m[2])]
+    # An inline span with a space in it reads as a command (`pytest -q`); a bare name (`foo.py`) does not,
+    # nor does a marker that is only named (`Counted with:`).
+    commands = [m[0] for m in INLINE_RE.finditer(rest) if re.search(r"\S \S", m[2]) and not m[2].rstrip().endswith(":")]
     commands += PROMPT_LINE_RE.findall(rest)
     for c in commands:
         rest = rest.replace(c, " ")
@@ -65,7 +66,7 @@ def prose(raw: str) -> str:
     """The reply with code, quotes and links blanked, so a quoted 'done' does not count."""
     for p in NOT_PROSE:
         raw = p.sub(" ", raw)
-    return raw
+    return re.sub(r"(?<!\w)_+|(?<!_)_+(?!\w)", " ", raw)     # _italics_: the underscore is a letter to \b
 
 
 def sentences(text: str) -> list[str]:

@@ -109,7 +109,7 @@ python tests/test_claim_gate.py     # no dependencies
 python -m pytest -q                 # same tests, if pytest is installed
 ```
 
-19 tests. Each rule has a reply that must fire, a reply with evidence that must pass, and a claim-free
+21 tests. Each rule has a reply that must fire, a reply with evidence that must pass, and a claim-free
 reply its detector must ignore. The end-to-end tests run the script the way Claude Code does (stdin
 JSON in, JSON decision out). To check that the tests can fail, each detector was replaced with
 "always fires" and "never fires" in turn; all 10 broken versions turned at least one test red.

@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import subprocess
 import sys
+import time
 import tempfile
 from pathlib import Path
 
@@ -226,6 +228,41 @@ def test_broken_config_is_reported_and_defaults_still_apply():
 def test_internal_error_fails_open_and_says_so():
     out, err = run({"transcript_path": os.path.join(tempfile.gettempdir(), "no", "such.jsonl")})
     assert out is None and "internal error" in err
+
+
+def smaller(blocks, wrong):
+    """The blocks that a break needs: each one that can go without mending it goes."""
+    for b in list(blocks):
+        less = [x for x in blocks if x is not b]
+        if less and wrong(less):
+            blocks = less
+    return blocks
+
+
+def test_a_claim_reads_the_same_whatever_stands_around_it():
+    """Replies put together at random: what one block claims, the whole reply claims, and nothing else."""
+    claims = [fire for fire, _ in CASES.values()] + ["The build is done.", "Nothing uses this helper."]
+    # not the harmless correction: with a number in another paragraph it is a correction that brings a number
+    harmless = [*(c for rule, c in CLEAN.items() if rule != "correction"), "> The build is done.", "# Notes", "- one more point", "| a | b |", "What next?",
+                *(f"The marker is `{marker}`" for _, marker, _, _ in cg.RULES.values())]
+    dress = ["{}", "{}", "**{}**", "_{}_", "- {}"]
+    rng = random.Random(0)      # the same replies every run
+
+    def wrong(blocks):
+        want = {n for claim, _ in blocks for n in names(claim)}
+        return want ^ set(names("\n\n".join(text for _, text in blocks)))
+
+    for _ in range(400):
+        blocks = [(c, rng.choice(dress).format(c)) for c in rng.sample(claims, rng.randint(1, 2))] + [("", h) for h in rng.sample(harmless, rng.randint(0, 3))]
+        rng.shuffle(blocks)
+        assert not wrong(blocks), "\n\n".join(text for _, text in smaller(blocks, wrong))
+
+
+def test_a_long_text_without_a_space_is_read_in_no_time():
+    start = time.perf_counter()
+    cg.check("The build is done. " + "a" * 20_000)      # 4.5 s before the look-behind in CITED_RE
+    assert time.perf_counter() - start < 2
+    assert set(cg.CITED_RE.findall("see a.py:3, (src/b.py:40) and `c.py:5`")) == {"a.py:3", "src/b.py:40", "c.py:5"}
 
 
 if __name__ == "__main__":
