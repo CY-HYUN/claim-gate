@@ -6,7 +6,7 @@ A Claude Code **Stop hook** that stops the assistant from ending its turn on a c
 When a reply says "all tests pass", "found 42 files" or "nothing calls this" without showing the command
 that proves it, the hook blocks the stop and tells the model which evidence to add.
 
-One Python file, standard library only, about 270 lines.
+One Python file, standard library only, about 300 lines.
 
 ## Why
 
@@ -43,12 +43,13 @@ Fixed the date parser. Verified: `python -m pytest -q` printed 31 passed. Scope:
 |---|---|---|
 | `completion` | "all done", "is fixed", "tests pass", "ready to merge" | a code block or command (`` `pytest -q` ``), or a `Verified:` line |
 | `number` | a count or percentage stated as observed: "found 42 files", "accuracy is 87%" | the command that produced it, or a `Counted with:` line |
-| `absence` | "there is no caller", "nothing uses this", "unused", "could not find" | **two** pieces of evidence (two commands, or file:line citations), or a `Searched:` block |
-| `universal` | all / every / none / always / never next to a countable noun | a counted scope ("all 6 endpoints", "9 of 12 files"), or a `Scope:` line |
+| `absence` | "there is no caller", "nothing uses this", "unused", "could not find" | **two** different pieces of evidence (two commands, or file:line citations), or a `Searched:` block |
+| `universal` | all / every / none / always / never next to a countable noun | a counted scope ("all 6 endpoints", "9 of 12 files"), or a `Scope:` line; a command alone does not clear it |
 | `correction` | "correction", "I was wrong", "my mistake" together with a new number or cause | a command or file:line in the reply, or a `Correction source:` line |
 
 Plans and questions do not fire ("I'll check every file", "can you run the tests?"), and text inside
-code blocks, inline code and `>` quotes is ignored, so quoting a log does not trip the gate.
+code blocks, inline code and `>` quotes is ignored, so quoting a log does not trip the gate. A marker
+line counts only with something after it: naming `Verified:` is not evidence.
 
 When the hook blocks, Claude Code sets `stop_hook_active` on the next stop of the same turn, and the
 hook always passes then. It can block at most once per turn and never loops.
@@ -56,7 +57,7 @@ hook always passes then. It can block at most once per turn and never loops.
 ## Install
 
 1. Copy `claim_gate.py` into your project, for example `.claude/hooks/claim_gate.py`.
-2. Add this to `.claude/settings.json` (project) or `~/.claude/settings.json` (all projects):
+2. Add this to the project's `.claude/settings.json`:
 
 ```json
 {
@@ -76,6 +77,10 @@ hook always passes then. It can block at most once per turn and never loops.
 }
 ```
 
+For all your projects, copy the script to `~/.claude/hooks/claim_gate.py` instead, add the same block to
+`~/.claude/settings.json`, and make the command `python "$HOME/.claude/hooks/claim_gate.py"`. Do not use
+`$CLAUDE_PROJECT_DIR` there: it would run whatever file each project has at that path.
+
 Use `python3` instead of `python` if that is the name on your system. The hook reads
 `last_assistant_message` from the Stop event; on Claude Code versions that do not send it, it reads the
 last assistant turn from `transcript_path` (only the last 8 MB of the file).
@@ -91,7 +96,7 @@ Optional. Put a `claim_gate.json` next to the script, or point `CLAIM_GATE_CONFI
 | `min_reply_chars` | `40` | shorter replies are not checked |
 | `rules.<name>.enabled` | `true` | turn one rule off |
 | `rules.<name>.marker` | see table | the line that clears the rule, e.g. `"Proof:"` |
-| `rules.<name>.min_evidence` | 1 (`absence`: 2) | how many commands or file:line citations clear the rule |
+| `rules.<name>.min_evidence` | 1 (`absence`: 2, `universal`: 0) | how many different commands or file:line citations clear the rule; 0 means only the marker or a counted scope does |
 | `rules.<name>.extra_triggers` | `[]` | more regexes that fire the rule, e.g. phrases in your own language |
 
 A config file that does not parse is reported on stderr and the defaults are used. Any internal error
@@ -104,7 +109,7 @@ python tests/test_claim_gate.py     # no dependencies
 python -m pytest -q                 # same tests, if pytest is installed
 ```
 
-17 tests. Each rule has a reply that must fire, a reply with evidence that must pass, and a claim-free
+19 tests. Each rule has a reply that must fire, a reply with evidence that must pass, and a claim-free
 reply its detector must ignore. The end-to-end tests run the script the way Claude Code does (stdin
 JSON in, JSON decision out). To check that the tests can fail, each detector was replaced with
 "always fires" and "never fires" in turn; all 10 broken versions turned at least one test red.

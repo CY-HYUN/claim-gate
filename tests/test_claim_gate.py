@@ -22,7 +22,7 @@ CFG = {"mode": "block", "min_reply_chars": 0, "rules": {}}
 CASES = {
     "completion": (
         "I updated the parser and all tests pass now.",
-        "I updated the parser. Verified: `python -m pytest -q` -> 14 passed in 0.8s.",
+        "I updated the parser and all tests pass now. Verified: `python -m pytest -q` -> 14 passed in 0.8s.",
     ),
     "number": (
         "I found 42 files that import the old client.",
@@ -87,6 +87,57 @@ def test_claims_inside_code_and_quotes_do_not_fire():
 
 def test_negated_completion_does_not_fire():
     assert "completion" not in names("The migration is not done yet; two tables remain.")
+    assert "completion" not in names("It is not true that the migration is done.")
+
+
+# reply -> the rules it must trip, no more and no less
+EXACT = {
+    # a quote hides its own line, not the paragraph under it
+    "> Log entry\n\nI found 42 files that import the old client.": ["number"],
+    "> I found 42 files.\n> All tests pass.": [],
+    # two names in backticks are not a command; a command next to a name still is
+    "I found 42 files that import `foo` and `bar`.": ["number"],
+    "I found 42 files that import `foo` and also `bar`.": ["number"],
+    "I found 42 files that import `foo`: `grep -rl foo src` printed them.": [],
+    # "after" does not turn a result into a plan
+    "All tests pass after the change to the date parser.": ["completion", "universal"],
+    "After the change, all tests pass.": ["completion", "universal"],
+    "After the build is done, run all tests.": [],
+    "Run all tests after the build is done.": [],
+    "After the merge, run all tests.": [],
+    "After that I'll check every file.": [],
+    # one source given twice is one source
+    "There is no caller of parse_legacy. See src/a.py:7 and src/a.py:7.": ["absence"],
+    "There is no caller of parse_legacy: `sed -n 7p src/a.py:7` shows it.": ["absence"],
+    "There is no caller of parse_legacy. See src/a.py:7 and src/b.py:9.": [],
+    "There is no caller of parse_legacy. See `src/a.py:7` and `src/b.py:9`.": [],
+    # naming the marker is not giving the evidence
+    "The parser is fixed. I forgot to include `Verified:`.": ["completion"],
+    "The parser is fixed. Verified:": ["completion"],
+    "The parser is fixed. **Verified:** ran the suite by hand, 14 passed.": [],
+    "The parser is fixed.\n\nVerified:\n- ran the suite by hand": [],
+    "Every endpoint checks the token. `Scope: 6 of 6 endpoints`": [],
+    # a question corrects nothing; a plain integer is a new number
+    "Correction: is the failure rate 12% or 9% today?": [],
+    "Correction: it is 12, not 9. I misread the output.": ["correction"],
+    "I was wrong. The failure rate is 12%.": ["number", "correction"],
+    "Correction: I meant the parser module of Python 3, not the lexer.": [],
+    # "completely" is not "complete", "completed" is
+    "The test results are completely wrong today.": [],
+    "The migration is completed.": ["completion"],
+}
+
+
+def test_each_reply_trips_exactly_these_rules():
+    wrong = {text: names(text) for text, want in EXACT.items() if names(text) != want}
+    assert not wrong, wrong
+
+
+def test_evidence_clears_a_completion_that_fired():
+    claim = "The parser is fixed."
+    assert names(claim) == ["completion"]
+    for evidence in (" Verified: ran the suite by hand.", " `pytest -q`", "\n```\n14 passed\n```"):
+        assert names(claim + evidence) == [], evidence
 
 
 def test_absence_needs_two_sources_not_one():

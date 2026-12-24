@@ -31,24 +31,34 @@ I = re.IGNORECASE
 # ---- evidence: what the reply shows, read from the raw text --------------------------------------
 
 FENCED_RE = re.compile(r"```.*?```|~~~.*?~~~", re.S)
-# An inline span with a space in it reads as a command (`pytest -q`, `grep -rn foo src`);
-# a bare identifier (`foo.py`) does not.
-INLINE_CMD_RE = re.compile(r"`[^`\n]*\S \S[^`\n]*`")
-PROMPT_LINE_RE = re.compile(r"(?m)^\s*\$ \S")
+INLINE_RE = re.compile(r"`[^`\n]*`")
+PROMPT_LINE_RE = re.compile(r"(?m)^\s*\$ \S.*$")
 CITED_RE = re.compile(r"[\w./\\-]+\.[A-Za-z]{1,5}:\d+")
 
 
 def evidence_count(raw: str) -> int:
-    """Distinct pieces of shown evidence: code blocks, command spans, `$ cmd` lines, file:line."""
+    """Distinct pieces of shown evidence: code blocks, command spans, `$ cmd` lines, file:line.
+    The same piece twice counts once, and a file:line inside a command belongs to that command."""
+    shown = set(FENCED_RE.findall(raw))
     rest = FENCED_RE.sub(" ", raw)
-    return (len(FENCED_RE.findall(raw)) + len(INLINE_CMD_RE.findall(rest))
-            + len(PROMPT_LINE_RE.findall(rest)) + len(CITED_RE.findall(rest)))
+    # An inline span with a space in it reads as a command (`pytest -q`); a bare name (`foo.py`) does not.
+    commands = [s for s in INLINE_RE.findall(rest) if re.search(r"\S \S", s[1:-1])]
+    commands += PROMPT_LINE_RE.findall(rest)
+    for c in commands:
+        rest = rest.replace(c, " ")
+    return len(shown | {c.strip("` \n") for c in commands} | set(CITED_RE.findall(rest)))
+
+
+def has_marker(raw: str, marker: str) -> bool:
+    """The marker with something after it. `Verified:` alone in backticks only names it."""
+    raw = INLINE_RE.sub(lambda m: " " if m[0].strip("` ") == marker else m[0], raw)
+    return bool(re.search(re.escape(marker) + r"[\s*_]*[^\s*_]", raw))
 
 
 # ---- prose: what the reply claims, read with code and quotes removed -----------------------------
 
 NOT_PROSE = [re.compile(p, re.S | re.M) for p in (
-    r"```.*?```", r"~~~.*?~~~", r"`[^`\n]*`", r"^\s*>.*$", r"https?://\S+")]
+    r"```.*?```", r"~~~.*?~~~", r"`[^`\n]*`", r"^[ \t]*>[^\n]*", r"https?://\S+")]
 
 
 def prose(raw: str) -> str:
@@ -66,19 +76,32 @@ def sentences(text: str) -> list[str]:
 PLAN_RE = re.compile(
     r"\b(i'?ll|i will|we'?ll|we will|let'?s|let me|going to|plan to|need to|should|todo|"
     r"please|can you|could you|make sure|once|if|when|after)\b", I)
+# "After the change, ..." or "... after the change": the clause goes, the rest is judged.
+AFTER_RE = re.compile(r"^\W*after\b([^,]*),|\bafter\b([^,]*)$", I)
+
+
+def is_question(sentence: str) -> bool:
+    return sentence.rstrip().endswith("?")
 
 
 def is_claim(sentence: str) -> bool:
-    return not sentence.rstrip().endswith("?") and not PLAN_RE.search(sentence)
+    after = AFTER_RE.search(sentence)
+    # "after the build is done, run all tests" stays a plan: a result inside the clause is a condition,
+    # and a main clause without a result is an instruction.
+    if after and not states_result(after[0]):
+        main = AFTER_RE.sub(" ", sentence, count=1)
+        if states_result(main):
+            sentence = main
+    return not is_question(sentence) and not PLAN_RE.search(sentence)
 
 
 # ---- the five rules ------------------------------------------------------------------------------
 
 COMPLETION_RE = re.compile(
-    r"\b(all done|(is|are|now|it'?s|that'?s|everything'?s|everything is)\s+(done|complete|finished|"
+    r"\b(all done|(is|are|now|it'?s|that'?s|everything'?s|everything is)\s+(done|completed?|finished|"
     r"fixed|working)|(i'?ve|i have|we'?ve|we have|successfully)\s+(completed|finished|fixed|"
     r"implemented|resolved)|(tests?|build|ci|checks?)\s+(now\s+)?(pass(es|ed)?\b|(is|are)\s+"
-    r"(green|passing))|works now|ready to (merge|ship|deploy))", I)
+    r"(green|passing))|works now|ready to (merge|ship|deploy))\b", I)
 COMPLETION_DENIED_RE = re.compile(r"\b(not|n't|never|isn'?t|aren'?t|yet)\b", I)
 
 UNIT = (r"files?|lines?|rows?|records?|hits?|matches|tests?|errors?|warnings?|failures?|"
@@ -108,8 +131,12 @@ CORRECTION_RE = re.compile(
     r"\b(correction|i was wrong|i made a mistake|my mistake|i misread|i miscounted|i retract|"
     r"that was wrong|scratch that|to correct (that|myself|my earlier))\b", I)
 FRESH_RE = re.compile(
-    rf"\d+\s*/\s*\d+|\d+(\.\d+)?\s*%|\b\d[\d,]*\s*({UNIT})\b|\b\d+\.\d+\b|"
+    rf"\b(is|are|was|were)\s+\d[\d,]*\b|\d+\s*/\s*\d+|\d+(\.\d+)?\s*%|\b\d[\d,]*\s*({UNIT})\b|\b\d+\.\d+\b|"
     r"\b(because|due to|caused by|the (root )?cause|the bug is|the reason is)\b", I)
+
+
+def states_result(clause: str) -> bool:
+    return bool(COMPLETION_RE.search(clause) or OBSERVED_RE.search(clause))
 
 
 def fires_completion(text: str) -> bool:
@@ -132,7 +159,8 @@ def fires_universal(text: str) -> bool:
 
 
 def fires_correction(text: str) -> bool:
-    return bool(CORRECTION_RE.search(text) and FRESH_RE.search(text))
+    said = "\n".join(s for s in sentences(text) if not is_question(s))
+    return bool(CORRECTION_RE.search(said) and FRESH_RE.search(said))
 
 
 # name -> (detector, default marker, default evidence needed, the instruction shown to the model)
@@ -202,7 +230,7 @@ def check(raw: str, cfg: dict | None = None) -> list[tuple[str, str]]:
         marker = rc.get("marker", marker)
         need = int(rc.get("min_evidence", need))
         # universal has need 0: only its marker or a narrowed sentence clears it
-        satisfied = marker in raw or (need > 0 and shown >= need)
+        satisfied = has_marker(raw, marker) or (need > 0 and shown >= need)
         if hit and not satisfied:
             found.append((name, ask.replace(f"'{RULES[name][1]}'", f"'{marker}'")))
     return found
