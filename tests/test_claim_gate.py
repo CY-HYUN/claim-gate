@@ -99,6 +99,8 @@ EXACT = {
     "I found 42 files that import `foo` and `bar`.": ["number"],
     "I found 42 files that import `foo` and also `bar`.": ["number"],
     "I found 42 files that import `foo`: `grep -rl foo src` printed them.": [],
+    "I found 42 files: ``grep -rl foo src`` printed them.": [],
+    "The parser is fixed. I forgot to include `` Verified: ``.": ["completion"],
     # "after" does not turn a result into a plan
     "All tests pass after the change to the date parser.": ["completion", "universal"],
     "After the change, all tests pass.": ["completion", "universal"],

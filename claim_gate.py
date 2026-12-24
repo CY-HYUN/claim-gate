@@ -31,7 +31,7 @@ I = re.IGNORECASE
 # ---- evidence: what the reply shows, read from the raw text --------------------------------------
 
 FENCED_RE = re.compile(r"```.*?```|~~~.*?~~~", re.S)
-INLINE_RE = re.compile(r"`[^`\n]*`")
+INLINE_RE = re.compile(r"(?<!`)(`+)(?!`)([^\n]+?)(?<!`)\1(?!`)")  # `x` or ``x``
 PROMPT_LINE_RE = re.compile(r"(?m)^\s*\$ \S.*$")
 CITED_RE = re.compile(r"[\w./\\-]+\.[A-Za-z]{1,5}:\d+")
 
@@ -42,7 +42,7 @@ def evidence_count(raw: str) -> int:
     shown = set(FENCED_RE.findall(raw))
     rest = FENCED_RE.sub(" ", raw)
     # An inline span with a space in it reads as a command (`pytest -q`); a bare name (`foo.py`) does not.
-    commands = [s for s in INLINE_RE.findall(rest) if re.search(r"\S \S", s[1:-1])]
+    commands = [m[0] for m in INLINE_RE.finditer(rest) if re.search(r"\S \S", m[2])]
     commands += PROMPT_LINE_RE.findall(rest)
     for c in commands:
         rest = rest.replace(c, " ")
@@ -51,7 +51,7 @@ def evidence_count(raw: str) -> int:
 
 def has_marker(raw: str, marker: str) -> bool:
     """The marker with something after it. `Verified:` alone in backticks only names it."""
-    raw = INLINE_RE.sub(lambda m: " " if m[0].strip("` ") == marker else m[0], raw)
+    raw = INLINE_RE.sub(lambda m: " " if m[2].strip("` ") == marker else m[0], raw)
     return bool(re.search(re.escape(marker) + r"[\s*_]*[^\s*_]", raw))
 
 
