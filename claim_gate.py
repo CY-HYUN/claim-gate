@@ -38,8 +38,12 @@ CITED_RE = re.compile(r"(?<![\w./\\-])[\w./\\-]+\.[A-Za-z]{1,5}:\d+")
 
 def evidence_count(raw: str) -> int:
     """Distinct pieces of shown evidence: code blocks, command spans, `$ cmd` lines, file:line.
-    The same piece twice counts once, and a file:line inside a command belongs to that command."""
-    shown = set(FENCED_RE.findall(raw))
+    The same piece twice counts once however it is quoted, a block with `$ cmd` lines counts as those
+    commands, and a file:line inside a command belongs to that command."""
+    shown = []
+    for block in FENCED_RE.findall(raw):
+        body = re.sub(r"\A[^\n]*\n", "", block[3:-3])     # the line of the opening fence names the language
+        shown += PROMPT_LINE_RE.findall(body) or [body]
     rest = FENCED_RE.sub(" ", raw)
     # An inline span with a space in it reads as a command (`pytest -q`); a bare name (`foo.py`) does not,
     # nor does a marker that is only named (`Counted with:`).
@@ -47,19 +51,25 @@ def evidence_count(raw: str) -> int:
     commands += PROMPT_LINE_RE.findall(rest)
     for c in commands:
         rest = rest.replace(c, " ")
-    return len(shown | {c.strip("` \n") for c in commands} | set(CITED_RE.findall(rest)))
+    return len({c.strip("` \n").removeprefix("$ ") for c in shown + commands} | set(CITED_RE.findall(rest)))
+
+
+# What follows a marker: text on its line, or under it a list, a table, a quote, code, or a line with a figure or an
+# arrow ("pytest -q -> 14 passed"). Any other line under a bare marker is only the next paragraph.
+AFTER_MARKER = (r"[ \t\r*_]*(?:[^\s*_]"
+                r"|\s*\n[ \t]*(?:[-*+•][ \t]+\S|[|>$]|~~~|(?!#)[^\n]*(?:[\d`→]|->)))")
 
 
 def has_marker(raw: str, marker: str) -> bool:
     """The marker with something after it. `Verified:` alone in backticks only names it."""
     raw = INLINE_RE.sub(lambda m: " " if m[2].strip("` ") == marker else m[0], raw)
-    return bool(re.search(re.escape(marker) + r"[\s*_]*[^\s*_]", raw))
+    return bool(re.search(re.escape(marker) + AFTER_MARKER, raw))
 
 
 # ---- prose: what the reply claims, read with code and quotes removed -----------------------------
 
 NOT_PROSE = [re.compile(p, re.S | re.M) for p in (
-    r"```.*?```", r"~~~.*?~~~", r"`[^`\n]*`", r"^[ \t]*>[^\n]*", r"https?://\S+")]
+    r"```.*?```", r"~~~.*?~~~", INLINE_RE.pattern, r"^[ \t]*>[^\n]*", r"https?://\S+")]
 
 
 def prose(raw: str) -> str:

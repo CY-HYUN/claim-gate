@@ -121,6 +121,24 @@ EXACT = {
     "The parser is fixed. **Verified:** ran the suite by hand, 14 passed.": [],
     "The parser is fixed.\n\nVerified:\n- ran the suite by hand": [],
     "Every endpoint checks the token. `Scope: 6 of 6 endpoints`": [],
+    # one command is one source, however it is quoted; two commands in one block are two
+    "Nothing calls this helper: `rg abc`.\n\n$ rg abc": ["absence"],
+    "Nothing calls this helper: `rg abc` and `$ rg abc`.": ["absence"],
+    "Nothing calls this helper: `rg abc`.\n```sh\nrg abc\n```": ["absence"],
+    "Nothing calls this helper: `rg abc`.\n```\n$ rg abc\n0 hits\n```": ["absence"],
+    "Nothing calls this helper: `rg abc`.\n\n$ rg abc config": [],
+    "Nothing calls this helper.\n```\n$ rg abc\n0 hits\n$ rg abc config\n0 hits\n```": [],
+    # a marker with nothing on its line needs rows, code or a figure under it, not the next paragraph
+    "I found 42 files that call it.\nCounted with:\nNext topic.": ["number"],
+    "I found 42 files that call it.\n\n**Counted with:**\n\n## Step 2": ["number"],
+    "The parser is fixed.\nVerified:\nScope: the parser": ["completion"],
+    "The parser is fixed.\nVerified:\npytest -q -> 14 passed": [],
+    "The parser is fixed.\n\n**Verified:**\n\n1. ran the suite by hand": [],
+    "I found 42 files that call it.\nCounted with:\n\n| command | result |": [],
+    # code between any number of backticks is not a claim
+    "The rule looks for ``All files are affected.`` in the reply.": [],
+    "The rule looks for `` `All files` are affected. `` in the reply.": [],
+    "``foo`` is done. All files are affected by ``bar``.": ["completion", "universal"],
     # a question corrects nothing; a plain integer is a new number
     "Correction: is the failure rate 12% or 9% today?": [],
     "Correction: it is 12, not 9. I misread the output.": ["correction"],
